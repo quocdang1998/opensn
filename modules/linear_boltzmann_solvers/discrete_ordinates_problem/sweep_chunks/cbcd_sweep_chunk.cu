@@ -57,6 +57,7 @@ CBCDSweepChunk::BeginSweep()
   for (std::size_t as = 0; as < angle_sets_.size(); ++as)
     gpu_kernel::SetAngularFluxArguments(kernel_args_list_[as],
                                         problem_,
+                                        GetAngularFluxStore(),
                                         groupset_.id,
                                         angle_sets_[as]->GetAngleIndices().front(),
                                         false,
@@ -66,7 +67,8 @@ CBCDSweepChunk::BeginSweep()
 void
 CBCDSweepChunk::CopyDestinationPsiToHost()
 {
-  destination_psi_.CopyToHost(groupset_.id);
+  if (auto* store = GetAngularFluxStore())
+    store->CopyToHost(groupset_.id);
 }
 
 void

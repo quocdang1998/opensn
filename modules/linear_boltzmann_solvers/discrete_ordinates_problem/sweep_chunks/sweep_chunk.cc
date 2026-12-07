@@ -169,14 +169,15 @@ SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg
 
 void
 SweepChunk::ComputeTimeDependentDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
+                                                            const PsiLocalStorage& psi_new,
                                                             const PsiLocalStorage& psi_old,
                                                             const double theta)
 {
   const auto gs = groupset_.id;
-  OpenSnLogicalErrorIf(not SaveAngularFluxEnabled() or not psi_old.IsAllocated(gs),
+  OpenSnLogicalErrorIf(not psi_new.IsAllocated(gs) or not psi_old.IsAllocated(gs),
                        "Time-dependent sweep destinations require the previous angular flux.");
   FetchFluxBlocks();
-  const PsiLocalStorage& psi = destination_psi_;
+  const PsiLocalStorage& psi = psi_new;
   ComputeDestinations(
     angle_agg,
     *grid_,

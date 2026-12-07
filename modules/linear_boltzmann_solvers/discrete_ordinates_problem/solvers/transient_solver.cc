@@ -23,33 +23,58 @@ namespace opensn
 namespace
 {
 
-/// Includes the RHS time term in the sweeps of `problem` until destroyed.
-class ScopedRHSTimeTerm
+/**
+ * Sets up the sweeps of `problem` for a time step until destroyed: they include the RHS time term,
+ * and the groupset solves leave their final sweep to AdvanceAngularFlux.
+ */
+class ScopedTimeStepSweeps
 {
 public:
-  explicit ScopedRHSTimeTerm(DiscreteOrdinatesProblem& problem)
+  explicit ScopedTimeStepSweeps(DiscreteOrdinatesProblem& problem)
   {
     for (size_t gsid = 0; gsid < problem.GetNumWGSSolvers(); ++gsid)
       if (auto context =
             std::dynamic_pointer_cast<SweepWGSContext>(problem.GetWGSSolver(gsid)->GetContext()))
       {
         context->sweep_chunk->IncludeRHSTimeTerm(true);
+        context->DeferFinalSweep(true);
         contexts_.push_back(std::move(context));
       }
   }
-  ScopedRHSTimeTerm(const ScopedRHSTimeTerm&) = delete;
-  ScopedRHSTimeTerm& operator=(const ScopedRHSTimeTerm&) = delete;
-  ScopedRHSTimeTerm(ScopedRHSTimeTerm&&) = delete;
-  ScopedRHSTimeTerm& operator=(ScopedRHSTimeTerm&&) = delete;
-  ~ScopedRHSTimeTerm()
+  ScopedTimeStepSweeps(const ScopedTimeStepSweeps&) = delete;
+  ScopedTimeStepSweeps& operator=(const ScopedTimeStepSweeps&) = delete;
+  ScopedTimeStepSweeps(ScopedTimeStepSweeps&&) = delete;
+  ScopedTimeStepSweeps& operator=(ScopedTimeStepSweeps&&) = delete;
+  ~ScopedTimeStepSweeps()
   {
     for (const auto& context : contexts_)
+    {
       context->sweep_chunk->IncludeRHSTimeTerm(false);
+      context->DeferFinalSweep(false);
+    }
   }
 
 private:
   std::vector<std::shared_ptr<SweepWGSContext>> contexts_;
 };
+
+/**
+ * Overwrites the stored angular flux psi^n of every groupset with psi^{n+1}, by one sweep per
+ * groupset with the converged flux moments. The problem stores one angular flux, which the sweeps
+ * of the step read as psi^n, so this follows the last of them. The sweep also recovers the solution
+ * of a Krylov groupset solve, whose own final sweep the time step defers to this one.
+ */
+void
+AdvanceAngularFlux(DiscreteOrdinatesProblem& problem)
+{
+  for (size_t gsid = 0; gsid < problem.GetNumWGSSolvers(); ++gsid)
+  {
+    auto context =
+      std::dynamic_pointer_cast<SweepWGSContext>(problem.GetWGSSolver(gsid)->GetContext());
+    OpenSnLogicalErrorIf(not context, "AdvanceAngularFlux: groupset solver is not a sweep solver.");
+    context->AdvanceAngularFlux();
+  }
+}
 
 } // namespace
 namespace
@@ -282,15 +307,10 @@ TransientSolver::InitializeSolver()
 
   CheckPrecursorStatus();
 
+  // Keep initialization side-effect free: zero/existing differ only by initial-condition setup, not
+  // by additional sweeps. The stored angular flux is the psi^n of the first step.
   if (not restart_successful)
-  {
-    // Sync psi_old with the steady-state angular flux before enabling RHS time term
-    do_problem_->UpdatePsiOld();
-
-    // Keep initialization side-effect free: zero/existing differ only by
-    // initial-condition setup, not by additional sweeps.
     do_problem_->CopyPhiNewToOld();
-  }
 
   // Sync with the current solution
   current_time_ = do_problem_->GetTime();
@@ -422,7 +442,7 @@ TransientSolver::AdvanceSolver()
 
   try
   {
-    const ScopedRHSTimeTerm rhs_time_term(*do_problem_);
+    const ScopedTimeStepSweeps time_step_sweeps(*do_problem_);
 
     // The theta scheme solves for the state at t^{n+theta}; evaluate time-dependent sources and
     // boundaries there.
@@ -436,16 +456,15 @@ TransientSolver::AdvanceSolver()
     if (options.use_precursors)
       do_problem_->SetPrecursorsOldFrom(precursor_prev_local_);
     ags_solver->Solve();
+
+    // The sweeps of the solve read psi^n. The final sweep overwrites it with psi^{n+1}.
+    AdvanceAngularFlux(*do_problem_);
   }
   catch (...)
   {
-    // Leave the problem at the start of the step: a failed solve leaves a partial phi and psi.
+    // Leave the problem at the start of the step: a failed solve leaves a partial phi. The angular
+    // flux changes only in the final sweep, which leaves it partly advanced if it fails.
     phi_new_local.Assign(phi_prev_local_);
-    auto& psi_new = do_problem_->GetPsiNewLocal();
-    const auto& psi_old = do_problem_->GetPsiOldLocal();
-    for (std::size_t gs = 0; gs < psi_new.GetNumGroupsets(); ++gs)
-      if (psi_old.IsAllocated(gs))
-        psi_new.CopyFrom(psi_old, gs);
     do_problem_->SetTime(current_time_);
     throw;
   }
@@ -494,7 +513,6 @@ TransientSolver::AdvanceSolver()
   last_dt_ = dt;
   last_theta_ = theta;
   do_problem_->SetTime(current_time_);
-  do_problem_->UpdatePsiOld();
   ++step_;
 
   if (IsBalanceEnabled())

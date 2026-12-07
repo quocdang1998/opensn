@@ -8,6 +8,7 @@
 #include "framework/math/petsc_utils/petsc_utils.h"
 #include "framework/logging/log.h"
 #include "framework/runtime.h"
+#include "framework/utils/error.h"
 #include "framework/utils/timer.h"
 #include "framework/utils/caliper_scopes.h"
 #include "caliper/cali.h"
@@ -83,6 +84,26 @@ SweepWGSContext::RebuildAngularFluxFromConvergedPhi(bool include_rhs_time_term,
   ApplyInverseTransportOperator(scope);
   LBSVecOps::GSScopedCopyPrimarySTLvectors(
     do_problem, groupset, PhiSTLOption::PHI_NEW, PhiSTLOption::PHI_OLD);
+}
+
+void
+SweepWGSContext::AdvanceAngularFlux()
+{
+  OpenSnLogicalErrorIf(not sweep_chunk->IsTimeDependent(),
+                       "AdvanceAngularFlux requires a time-dependent sweep chunk.");
+  sweep_chunk->AdvanceAngularFlux(true);
+  try
+  {
+    // Sources go to scratch, as in the final sweep of PostSolveCallback that this replaces.
+    const auto q_override = RedirectSourceMoments(false);
+    RebuildAngularFluxFromConvergedPhi(true);
+  }
+  catch (...)
+  {
+    sweep_chunk->AdvanceAngularFlux(false);
+    throw;
+  }
+  sweep_chunk->AdvanceAngularFlux(false);
 }
 
 void
@@ -166,7 +187,10 @@ SweepWGSContext::RebuildsFluxAfterSolve() const
 {
   // Krylov methods need the final sweep to recover the actual solution. CSDA problems also need it
   // with classic Richardson to refresh angular, energy-slope, and outflow data from the final
-  // scalar iterate.
+  // scalar iterate. A time step defers it to AdvanceAngularFlux, so the solver keeps its solution
+  // in phi_new until then.
+  if (defer_final_sweep_)
+    return false;
   return (groupset.iterative_method == LinearSystemSolver::IterativeMethod::CLASSIC_RICHARDSON and
           do_problem.GetOptions().csda_enabled) or
          groupset.iterative_method == LinearSystemSolver::IterativeMethod::PETSC_GMRES or
@@ -180,7 +204,7 @@ void
 SweepWGSContext::PostSolveCallback()
 {
   // Perform final sweep with converged phi and delayed psi dofs. Its sources go to scratch, so the
-  // solve leaves q unchanged.
+  // solve leaves q unchanged. During a time step, AdvanceAngularFlux does this sweep instead.
   if (RebuildsFluxAfterSolve())
   {
     const auto q_override = RedirectSourceMoments(false);

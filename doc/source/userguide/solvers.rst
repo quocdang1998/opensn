@@ -562,8 +562,6 @@ it is created with ``time_dependent=True`` or switched with ``SetTimeDependentMo
 With ``use_gpus=True`` and ``sweep_type="AAH"``, the transient sweeps run on the GPU with either
 the all-at-once scheduler or ``options.fused_aao_sweep=True``. They solve the same theta-scheme
 equations as the CPU sweeps, so the two agree to floating-point rounding and iteration tolerance.
-The angular flux at the start and end of each step stays on the GPU between sweeps, and the end of
-each sweep copies it to the host once.
 
 Constructor
 -----------
@@ -584,6 +582,15 @@ The transient solver constructor takes:
    options. Set this on the
    :py:class:`pyopensn.solver.DiscreteOrdinatesProblem` before constructing the
    :py:class:`pyopensn.solver.TransientSolver`.
+
+The problem stores one copy of the angular flux. Every sweep of a step reads it
+as the state at the start of the step. After the groupsets converge, one more
+sweep per groupset replaces it with the state at the end of the step. With a
+Krylov inner method (GMRES, FGMRES, BiCGSTAB, or multi-iteration PETSc
+Richardson), this sweep replaces the final sweep that the method needs anyway.
+With ``classic_richardson``, it is one sweep per groupset per step more than
+the iterations themselves. On a GPU, the angular flux stays on the device
+between steps and is copied to the host once per step, after that sweep.
 
 The module also exposes:
 

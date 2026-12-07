@@ -24,10 +24,11 @@ namespace opensn
  * the threads of a GPU sweep kernel, which enumerate (k, g) of one angle set, write consecutive
  * addresses.
  *
- * The host copy is authoritative outside a sweep. A sweep writes the device values, and the sweep
- * scheduler copies them to the host when it ends (CopyToHost). With integrated memory
- * (LBSProblem::HasIntegratedMemory) there is no separate host copy: host access goes through the
- * device pointer and both copy functions do nothing.
+ * The host copy is authoritative outside a sweep. A sweep that writes the device values copies
+ * them to the host when it ends (CopyToHost). A write through the non-const Get marks the groupset
+ * as changed on the host, and CopyToDeviceIfHostChanged uploads it before a sweep reads the device
+ * values. With integrated memory (LBSProblem::HasIntegratedMemory) there is no separate host copy:
+ * host access goes through the device pointer and the copy functions do nothing.
  */
 class GpuPsiLocalStorage final : public PsiLocalStorage
 {
@@ -38,6 +39,7 @@ public:
               unsigned int group,
               std::uint32_t node) override
   {
+    host_changed_[groupset_id] = true;
     return HostData(groupset_id)[Index(cell_local_id, angle, groupset_id, group, node)];
   }
 
@@ -60,6 +62,7 @@ public:
 
   void CopyToHost(std::size_t groupset_id) override;
   void CopyToDevice(std::size_t groupset_id) override;
+  void CopyToDeviceIfHostChanged(std::size_t groupset_id) override;
 
   /// Device values of a groupset, or nullptr if it is not allocated or holds no values.
   double* GetDeviceData(std::size_t groupset_id)
@@ -105,6 +108,8 @@ private:
   std::vector<std::pair<crb::HostVector<double>, crb::DeviceMemory<double>>> data_;
   /// Whether each groupset is allocated. An empty partition holds no values when allocated.
   std::vector<bool> allocated_;
+  /// Whether each groupset's host values were written through Get since the copies last matched.
+  std::vector<bool> host_changed_;
   /// Per groupset, S * G for each direction number.
   std::vector<std::vector<std::uint64_t>> angleset_offsets_;
   /// Per groupset, n * G for each direction number.

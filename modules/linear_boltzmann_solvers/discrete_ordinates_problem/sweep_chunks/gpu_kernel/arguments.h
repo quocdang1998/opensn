@@ -124,10 +124,13 @@ struct Arguments
    * where n * G is the FLUDS stride. Set by the sweep chunk, not by the constructor.
    * \{
    */
-  /// Angular flux to write, or nullptr when the problem does not save it.
-  double* __restrict__ saved_psi = nullptr;
-  /// Angular flux at the start of the time step (time-dependent sweeps only).
-  const double* __restrict__ psi_old = nullptr;
+  /**
+   * Angular flux to write, or nullptr when the sweep writes none. The last sweep of a time step
+   * writes psi^{n+1} over psi_old, so the two pointers can be equal and are not restrict.
+   */
+  double* saved_psi = nullptr;
+  /// Angular flux psi^n at the start of the time step (time-dependent sweeps only).
+  const double* psi_old = nullptr;
   /// Values per node of the groupset: directions times groups.
   std::uint64_t psi_stride = 0;
   /// Directions of the angle sets before this one, times the groups of the groupset.
@@ -180,7 +183,9 @@ CheckAngularFluxCellOffsets(DiscreteOrdinatesProblem& problem, const PsiLocalSto
  * theta-scheme fields.
  *
  * \param args Arguments to update.
- * \param problem Problem that owns the angular-flux storage.
+ * \param problem Problem that owns the angular-flux storage. In a time-dependent sweep it holds
+ *        psi^n.
+ * \param store Storage that the sweep writes, with the layout of the problem's, or nullptr.
  * \param groupset_id Groupset of the sweep.
  * \param first_direction First direction of the angle set, which gives its storage offset.
  * \param time_dependent Whether the sweep solves a step of the theta scheme.
@@ -190,13 +195,15 @@ template <SweepKind k>
 void
 SetAngularFluxArguments(Arguments<k>& args,
                         DiscreteOrdinatesProblem& problem,
+                        PsiLocalStorage* store,
                         std::size_t groupset_id,
                         std::uint32_t first_direction,
                         bool time_dependent,
                         bool include_rhs_time_term)
 {
   auto& psi = AsGpuPsiLocalStorage(problem.GetPsiNewLocal());
-  args.saved_psi = psi.GetDeviceData(groupset_id);
+  args.saved_psi =
+    store != nullptr ? AsGpuPsiLocalStorage(*store).GetDeviceData(groupset_id) : nullptr;
   args.psi_stride = psi.GetGroupsetStride(groupset_id);
   args.psi_angleset_offset = psi.GetAngleSetOffset(groupset_id, first_direction);
   args.psi_old = nullptr;
@@ -205,10 +212,9 @@ SetAngularFluxArguments(Arguments<k>& args,
   args.include_rhs_time_term = false;
   if (time_dependent)
   {
-    auto& psi_old = AsGpuPsiLocalStorage(problem.GetPsiOldLocal());
-    OpenSnLogicalErrorIf(args.saved_psi == nullptr and psi.Size(groupset_id) > 0,
+    OpenSnLogicalErrorIf(psi.GetDeviceData(groupset_id) == nullptr and psi.Size(groupset_id) > 0,
                          "A time-dependent device sweep requires the angular-flux storage.");
-    args.psi_old = psi_old.GetDeviceData(groupset_id);
+    args.psi_old = psi.GetDeviceData(groupset_id);
     args.theta = problem.GetTheta();
     args.inv_theta_dt = 1.0 / (problem.GetTheta() * problem.GetTimeStep());
     args.include_rhs_time_term = include_rhs_time_term;

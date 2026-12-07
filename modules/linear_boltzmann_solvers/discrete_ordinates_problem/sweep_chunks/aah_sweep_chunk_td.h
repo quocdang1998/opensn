@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace opensn
@@ -28,6 +29,7 @@ public:
 
   void Sweep(AngleSet& angle_set) override;
   bool IsTimeDependent() const override { return true; }
+  PsiLocalStorage* GetAngularFluxStore() override;
   void SetDestinationsFromAngularFlux(const AngleAggregation& angle_agg) override;
 
 protected:
@@ -36,8 +38,16 @@ protected:
   void Sweep_FixedN(AngleSet& angle_set);
 
   DiscreteOrdinatesProblem& problem_;
-  /// Angular flux at the start of the time step, owned by the problem.
+  /**
+   * Angular flux psi^n of the time step, which is destination_psi_. The last sweep of the step
+   * overwrites it with psi^{n+1}.
+   */
   const CpuPsiLocalStorage& psi_old_;
+  /**
+   * With deterministic sweeps, the angular flux psi^{n+1} of each sweep, from which the flux
+   * moments are rebuilt. The last sweep of a step copies it to destination_psi_. Otherwise null.
+   */
+  std::unique_ptr<PsiLocalStorage> deterministic_psi_;
   unsigned int group_block_size_ = 0;
   bool use_fixed_n_ = false;
   unsigned int fixed_num_nodes_ = 0;

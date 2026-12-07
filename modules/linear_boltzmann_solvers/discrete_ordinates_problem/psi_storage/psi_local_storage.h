@@ -33,9 +33,10 @@ class LBSGroupset;
  * SetNodalVector convert to and from it.
  *
  * Elements are addressed by direction number, so every layout reads and writes the same values.
- * The host copy is authoritative outside a sweep. Element access through Get does not reach a
- * device copy. The bulk operations (Allocate, Zero, CopyFrom, SetNodalVector) write through to
- * it, so a device copy matches the host after any of them.
+ * The host copy is authoritative outside a sweep. The bulk operations (Allocate, Zero, CopyFrom,
+ * SetNodalVector) write through to a device copy, so it matches the host after any of them. A write
+ * through the non-const Get changes only the host copy and marks the groupset as changed on the
+ * host. CopyToDeviceIfHostChanged then uploads it.
  */
 class PsiLocalStorage
 {
@@ -136,6 +137,12 @@ public:
 
   /// Copies a groupset's host values to the device. Does nothing without a separate device copy.
   virtual void CopyToDevice(std::size_t groupset_id) {}
+
+  /**
+   * Copies a groupset's host values to the device if an element was written through the
+   * non-const Get since the two copies last matched. Does nothing without a separate device copy.
+   */
+  virtual void CopyToDeviceIfHostChanged(std::size_t groupset_id) {}
 
   /// Number of nodes of the local cells before cell `cell_local_id`.
   std::uint64_t GetCellNodeOffset(std::uint32_t cell_local_id) const

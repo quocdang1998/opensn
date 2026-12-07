@@ -282,22 +282,13 @@ DiscreteOrdinatesProblem::GetPsiNewLocal() const
   return *psi_new_local_;
 }
 
-PsiLocalStorage&
-DiscreteOrdinatesProblem::GetPsiOldLocal()
+std::unique_ptr<PsiLocalStorage>
+DiscreteOrdinatesProblem::CreateAngularFluxStorage(std::size_t groupset_id) const
 {
-  OpenSnLogicalErrorIf(not psi_old_local_,
-                       GetName() +
-                         ": angular-flux storage requested before the problem was built.");
-  return *psi_old_local_;
-}
-
-const PsiLocalStorage&
-DiscreteOrdinatesProblem::GetPsiOldLocal() const
-{
-  OpenSnLogicalErrorIf(not psi_old_local_,
-                       GetName() +
-                         ": angular-flux storage requested before the problem was built.");
-  return *psi_old_local_;
+  auto storage = MakePsiLocalStorage(use_gpus_);
+  storage->Configure(*grid_, *discretization_, groupsets_);
+  storage->Allocate(groupset_id);
+  return storage;
 }
 
 std::vector<double>&
@@ -724,10 +715,7 @@ DiscreteOrdinatesProblem::BuildRuntimeData()
   // The storage layout follows the angle sets, so it is configured once they are built and sorted
   // (UpdateAngularFluxStorage below).
   if (not psi_new_local_)
-  {
     psi_new_local_ = MakePsiLocalStorage(use_gpus_);
-    psi_old_local_ = MakePsiLocalStorage(use_gpus_);
-  }
   InitializeSourceFunction();
 
   // Initialize groupsets for sweeping
@@ -1343,9 +1331,9 @@ DiscreteOrdinatesProblem::UpdateAngularFluxStorage()
 
   // Keeps the stored values if the angle sets were reordered.
   psi_new_local_->Configure(*grid_, *discretization_, groupsets_);
-  psi_old_local_->Configure(*grid_, *discretization_, groupsets_);
 
-  const bool save_old =
+  // Time-dependent sweeps read psi^n from the angular flux.
+  const bool time_dependent =
     (sweep_chunk_mode_.value_or(SweepChunkMode::DEFAULT) == SweepChunkMode::TIME_DEPENDENT);
 
   for (const auto& groupset : groupsets_)
@@ -1354,7 +1342,7 @@ DiscreteOrdinatesProblem::UpdateAngularFluxStorage()
     // Deterministic sweeps rebuild their destinations from the stored angular flux. Device sweeps
     // copy it to the host with the other sweep results.
     // A newly allocated or released angular flux no longer has the recorded boundary inflow.
-    if (options_.save_angular_flux or save_old or options_.deterministic_sweeps)
+    if (options_.save_angular_flux or time_dependent or options_.deterministic_sweeps)
     {
       if (not psi_new_local_->IsAllocated(gs))
       {
@@ -1367,11 +1355,6 @@ DiscreteOrdinatesProblem::UpdateAngularFluxStorage()
       psi_new_local_->Release(gs);
       ClearBoundaryInflow();
     }
-
-    if (save_old)
-      psi_old_local_->Allocate(gs);
-    else
-      psi_old_local_->Release(gs);
   }
 }
 
@@ -1594,10 +1577,7 @@ DiscreteOrdinatesProblem::ZeroPsi()
   if (not psi_new_local_)
     return;
   for (size_t gs = 0; gs < psi_new_local_->GetNumGroupsets(); ++gs)
-  {
     psi_new_local_->Zero(gs);
-    psi_old_local_->Zero(gs);
-  }
 }
 
 void
@@ -1609,16 +1589,6 @@ DiscreteOrdinatesProblem::ResetDerivedSolutionVectors()
   for (auto& groupset : groupsets_)
     if (groupset.angle_agg)
       groupset.angle_agg->ZeroIncomingDelayedPsi();
-}
-
-void
-DiscreteOrdinatesProblem::UpdatePsiOld()
-{
-  // Copies host to host and writes psi_old through to the device. A device-to-device copy would
-  // miss host edits of psi_new, such as the steady-state reconstruction.
-  for (size_t gs = 0; gs < psi_new_local_->GetNumGroupsets(); ++gs)
-    if (psi_old_local_->IsAllocated(gs))
-      psi_old_local_->CopyFrom(*psi_new_local_, gs);
 }
 
 bool

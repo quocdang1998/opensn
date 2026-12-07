@@ -25,6 +25,7 @@ GpuPsiLocalStorage::Allocate(std::size_t groupset_id)
       host = crb::HostVector<double>(size, 0.0);
   }
   allocated_.at(groupset_id) = true;
+  host_changed_.at(groupset_id) = false;
 }
 
 void
@@ -36,6 +37,7 @@ GpuPsiLocalStorage::Release(std::size_t groupset_id)
   crb::HostVector<double>().swap(host);
   device.reset();
   allocated_[groupset_id] = false;
+  host_changed_[groupset_id] = false;
 }
 
 void
@@ -47,6 +49,7 @@ GpuPsiLocalStorage::Zero(std::size_t groupset_id)
   std::fill(host.begin(), host.end(), 0.0);
   device.zero_fill();
   crb::Stream::get_null_stream().synchronize();
+  host_changed_[groupset_id] = false;
 }
 
 void
@@ -56,6 +59,7 @@ GpuPsiLocalStorage::CopyToHost(std::size_t groupset_id)
     return;
   auto& [host, device] = data_[groupset_id];
   crb::copy(host, device, host.size());
+  host_changed_[groupset_id] = false;
 }
 
 void
@@ -65,6 +69,14 @@ GpuPsiLocalStorage::CopyToDevice(std::size_t groupset_id)
     return;
   auto& [host, device] = data_[groupset_id];
   crb::copy(device, host, host.size());
+  host_changed_[groupset_id] = false;
+}
+
+void
+GpuPsiLocalStorage::CopyToDeviceIfHostChanged(std::size_t groupset_id)
+{
+  if (groupset_id < host_changed_.size() and host_changed_[groupset_id])
+    CopyToDevice(groupset_id);
 }
 
 double*
@@ -88,6 +100,7 @@ GpuPsiLocalStorage::ResizeGroupsets(std::size_t num_groupsets)
     Release(gs);
   data_.resize(num_groupsets);
   allocated_.resize(num_groupsets, false);
+  host_changed_.resize(num_groupsets, false);
 }
 
 void

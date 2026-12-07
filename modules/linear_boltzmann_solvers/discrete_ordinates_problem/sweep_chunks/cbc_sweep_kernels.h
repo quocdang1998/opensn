@@ -155,7 +155,11 @@ CBC_Sweep_Generic(SweepChunkT& sweep_chunk, AngleSet& angle_set)
       tau_gsg[gsg] = inv_velg[gs_gi + gsg] * inv_theta * inv_dt;
   }
 
-  auto& destination_psi = AsCpuPsiLocalStorage(sweep_chunk.destination_psi_);
+  // Angular flux the sweep writes, or nullptr. A time-dependent sweep writes it only on the last
+  // sweep of a step, in place over psi_old, unless it uses deterministic sweeps.
+  PsiLocalStorage* psi_store = sweep_chunk.GetAngularFluxStore();
+  CpuPsiLocalStorage* destination_psi =
+    psi_store != nullptr ? &AsCpuPsiLocalStorage(*psi_store) : nullptr;
 
   const auto& as_angle_indices = angle_set.GetAngleIndices();
   PrepareNonlocalOutgoingPsi(sweep_chunk.workspace_,
@@ -303,10 +307,11 @@ CBC_Sweep_Generic(SweepChunkT& sweep_chunk, AngleSet& angle_set)
       }
     }
 
-    if (sweep_chunk.SaveAngularFluxEnabled())
+    if (destination_psi != nullptr)
     {
       // Group-major like psi_old: group g at node i is g * N + i.
-      double* psi_new = destination_psi.GetCellAngleData(cell_local_id, direction_num, groupset.id);
+      double* psi_new =
+        destination_psi->GetCellAngleData(cell_local_id, direction_num, groupset.id);
 
       double theta = 1.0;
       double inv_theta = 1.0;
