@@ -363,9 +363,10 @@ also writes the angular flux stored by this option.
 Each sweep makes one extra pass over the stored flux on the host. GPU sweeps
 also copy the angular flux from the device to the host after every sweep, so
 deterministic GPU sweeps are roughly 2-5 times slower than default ones.
-Time-dependent sweeps compute the time-centered flux from the stored angular
-flux at the start and end of the step, without another buffer. CSDA sweeps keep
-the energy-slope angular flux. Without the option, that buffer is not allocated,
+Time-dependent sweeps keep one more angular-flux-sized buffer for the
+end-of-step flux of each sweep, because the stored angular flux holds the state
+at the start of the step until the step converges. CSDA sweeps keep the
+energy-slope angular flux. Without the option, these buffers are not allocated,
 and the angular flux is stored only when ``save_angular_flux`` is set, as
 time-dependent problems require.
 

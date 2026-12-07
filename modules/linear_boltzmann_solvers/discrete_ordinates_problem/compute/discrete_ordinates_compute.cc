@@ -127,8 +127,7 @@ ComputeBalanceTable(DiscreteOrdinatesProblem& do_problem,
   const auto& phi_e_new_local = do_problem.GetPhiENewLocal();
   const auto time_dependent = do_problem.IsTimeDependent();
   const auto dt = time_dependent ? do_problem.GetTimeStep() : 0.0;
-  const auto& psi_new_local = do_problem.GetPsiNewLocal();
-  const auto& psi_old_local = do_problem.GetPsiOldLocal();
+  const auto& psi_local = std::as_const(do_problem).GetPsiNewLocal();
   const auto& first_collision_source = do_problem.GetFirstCollisionSourceMoments();
 
   // Get material source
@@ -373,22 +372,21 @@ ComputeBalanceTable(DiscreteOrdinatesProblem& do_problem,
         {
           for (unsigned int gsg = 0; gsg < num_gs_groups; ++gsg)
           {
-            double phi_old = 0.0;
-            double phi_new = 0.0;
+            // Between time steps the stored angular flux is the state at the current time, so
+            // the initial and final inventories are equal.
+            double phi = 0.0;
             for (size_t n = 0; n < num_angles; ++n)
             {
-              const double wt = quad->GetWeight(n);
               const auto c = cell->local_id;
               const auto d = static_cast<std::uint32_t>(n);
               const auto node = static_cast<std::uint32_t>(i);
-              phi_old += wt * psi_old_local.Get(c, d, groupset.id, gsg, node);
-              phi_new += wt * psi_new_local.Get(c, d, groupset.id, gsg, node);
+              phi += quad->GetWeight(n) * psi_local.Get(c, d, groupset.id, gsg, node);
             }
 
             const auto g = first_grp + gsg;
             const double val = inv_vel[g] * IntV_shapeI(i);
-            local_initial += val * phi_old;
-            local_final += val * phi_new;
+            local_initial += val * phi;
+            local_final += val * phi;
           }
         }
       }

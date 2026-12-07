@@ -305,8 +305,8 @@ AAH_Sweep_FixedN(AAHSweepData& data, AngleSet& angle_set)
       if (data.save_angular_flux)
       {
         // The storage holds a cell and direction group-major, b[g * N + i], so the save is one
-        // sequential pass.
-        double* __restrict cell_psi_data = data.destination_psi.GetCellAngleData(
+        // sequential pass. It can be psi_old, so it is not restrict.
+        double* cell_psi_data = data.destination_psi.GetCellAngleData(
           static_cast<std::uint32_t>(cell_local_id), direction_num, groupset.id);
         const std::size_t num_values = static_cast<std::size_t>(gs_size) * NumNodes;
         if constexpr (time_dependent)

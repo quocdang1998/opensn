@@ -132,17 +132,22 @@ public:
    * restart I/O, and angular-flux I/O. User-facing Python APIs expose copies or field
    * functions rather than mutable access to this storage.
    */
-  /// Read/write access to the newest angular flux. See PsiLocalStorage for the layout.
+  /**
+   * Read/write access to the angular flux. See PsiLocalStorage for the layout.
+   *
+   * In time-dependent mode this is the only stored angular flux. It holds psi^n, which every sweep
+   * of a time step reads, until the last sweep of the step overwrites it with psi^{n+1}.
+   */
   PsiLocalStorage& GetPsiNewLocal();
 
-  /// Read access to the newest angular flux.
+  /// Read access to the angular flux.
   const PsiLocalStorage& GetPsiNewLocal() const;
 
-  /// Read/write access to the angular flux at the start of the time step.
-  PsiLocalStorage& GetPsiOldLocal();
-
-  /// Read access to the angular flux at the start of the time step.
-  const PsiLocalStorage& GetPsiOldLocal() const;
+  /**
+   * Create angular-flux storage with the layout of GetPsiNewLocal(), with only groupset
+   * `groupset_id` allocated (zeroed). Time-dependent sweep chunks use it as scratch storage.
+   */
+  std::unique_ptr<PsiLocalStorage> CreateAngularFluxStorage(std::size_t groupset_id) const;
 
   /// Read/write access to cellwise scalar CSDA slope moments \phi_{E,g}.
   std::vector<double>& GetPhiENewLocal();
@@ -160,9 +165,6 @@ public:
   size_t GetMaxGroupsetSize() const;
 
   size_t GetMaxAngleSetSize() const;
-
-  /// Copy psi_new to psi_old
-  void UpdatePsiOld();
 
   /**
    * @name Balance and output helpers
@@ -453,10 +455,8 @@ protected:
   std::size_t max_angleset_size_ = 0;
   /// Max group-set size.
   unsigned int max_groupset_size_ = 0;
-  /// Newest angular flux. Created in BuildRuntimeData; CPU or GPU storage by use_gpus_.
+  /// Angular flux. Created in BuildRuntimeData; CPU or GPU storage by use_gpus_.
   std::unique_ptr<PsiLocalStorage> psi_new_local_;
-  /// Angular flux at the start of the time step. Allocated only in time-dependent mode.
-  std::unique_ptr<PsiLocalStorage> psi_old_local_;
   std::vector<double> phi_e_new_local_;
   std::optional<SweepChunkMode> sweep_chunk_mode_;
   std::string uncollided_flux_file_;
@@ -534,7 +534,7 @@ private:
 
   /**
    * Configures the angular-flux storage for the current angle sets and allocates or releases each
-   * groupset's psi_new and psi_old for the current mode and options. Runs after the angle sets
+   * groupset's angular flux for the current mode and options. Runs after the angle sets
    * exist and, on GPUs, after SortAngleSetsAngleIndices has ordered them.
    */
   void UpdateAngularFluxStorage();

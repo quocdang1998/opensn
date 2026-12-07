@@ -336,6 +336,34 @@ TEST(PsiLocalStorageTest, BulkOperations)
     }
 }
 
+// A host write through Get reaches the device copy through CopyToDeviceIfHostChanged.
+TEST(PsiLocalStorageTest, CopyToDeviceIfHostChangedUploadsHostWrites)
+{
+  const auto grid = BuildBoxMesh(2.0, 2, 0.0);
+  const auto sdm = PieceWiseLinearDiscontinuous::New(grid);
+  for (auto& [kind, psi] : MakeStorages())
+  {
+    SCOPED_TRACE(kind);
+    psi->Configure(*grid, *sdm, two_groupsets);
+    if (psi->Size(1) == 0)
+      continue;
+    const auto values = Ramp(psi->Size(1), 0.5);
+    psi->SetNodalVector(1, values);
+
+    psi->Get(0, 0, 1, 0, 0) = -7.0;
+    psi->CopyToDeviceIfHostChanged(1);
+    auto expected = psi->GetNodalVector(1);
+    if (HasSeparateHostCopy(kind))
+    {
+      // The device copy holds the edit: overwrite the host copy, then copy the device back.
+      psi->Get(0, 0, 1, 0, 0) = -1.0;
+      psi->CopyToHost(1);
+    }
+    EXPECT_EQ(psi->GetNodalVector(1), expected);
+    EXPECT_EQ(psi->Get(0, 0, 1, 0, 0), -7.0);
+  }
+}
+
 // A new angle-set partition of the same directions keeps each value by cell, node, direction,
 // and group; a new group count releases the groupset.
 TEST(PsiLocalStorageTest, ConfigureKeepsValuesAcrossAngleSetChanges)

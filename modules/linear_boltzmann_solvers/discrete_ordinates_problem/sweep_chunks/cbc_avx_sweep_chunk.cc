@@ -90,7 +90,11 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
       tau_gsg[gsg] = inv_velg[gs_gi + gsg] * inv_theta * inv_dt;
   }
 
-  auto& destination_psi = AsCpuPsiLocalStorage(sweep_chunk.destination_psi_);
+  // Angular flux the sweep writes, or nullptr. A time-dependent sweep writes it only on the last
+  // sweep of a step, in place over psi_old, unless it uses deterministic sweeps.
+  PsiLocalStorage* psi_store = sweep_chunk.GetAngularFluxStore();
+  CpuPsiLocalStorage* destination_psi =
+    psi_store != nullptr ? &AsCpuPsiLocalStorage(*psi_store) : nullptr;
 
   const auto& as_angle_indices = angle_set.GetAngleIndices();
   PrepareNonlocalOutgoingPsi(sweep_chunk.workspace_,
@@ -301,11 +305,12 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
       }
     }
 
-    if (sweep_chunk.SaveAngularFluxEnabled())
+    if (destination_psi != nullptr)
     {
       // The storage holds a cell and direction group-major, like b, so the save is sequential.
-      double* __restrict psi_new =
-        destination_psi.GetCellAngleData(cell_local_id, direction_num, groupset.id);
+      // psi_new can be psi_old, so it is not restrict.
+      double* psi_new =
+        destination_psi->GetCellAngleData(cell_local_id, direction_num, groupset.id);
       const std::size_t num_values = static_cast<std::size_t>(gs_size) * NumNodes;
       if constexpr (time_dependent)
       {

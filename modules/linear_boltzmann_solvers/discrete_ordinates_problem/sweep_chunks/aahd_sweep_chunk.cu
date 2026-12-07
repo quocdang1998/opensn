@@ -63,7 +63,8 @@ AAHDSweepChunk::Sweep(AngleSet& angle_set)
 void
 AAHDSweepChunk::CopyDestinationPsiToHost()
 {
-  destination_psi_.CopyToHost(groupset_.id);
+  if (auto* store = GetAngularFluxStore())
+    store->CopyToHost(groupset_.id);
 }
 
 template <bool time_dependent>
@@ -78,6 +79,7 @@ AAHDSweepChunk::SweepAngleSet(AngleSet& angle_set)
     problem_, groupset_, aahd_angle_set, fluds, surface_source_active_);
   gpu_kernel::SetAngularFluxArguments(args,
                                       problem_,
+                                      GetAngularFluxStore(),
                                       groupset_.id,
                                       aahd_angle_set.GetAngleIndices().front(),
                                       time_dependent,
@@ -148,6 +150,7 @@ AAHDSweepChunk::SubmitFusedBatchRun(std::size_t lane, const std::vector<AAHD_Ang
     problem_, groupset_, *batch.front(), *front_fluds, surface_source_active_);
   gpu_kernel::SetAngularFluxArguments(shared_args,
                                       problem_,
+                                      GetAngularFluxStore(),
                                       groupset_.id,
                                       batch.front()->GetAngleIndices().front(),
                                       time_dependent,

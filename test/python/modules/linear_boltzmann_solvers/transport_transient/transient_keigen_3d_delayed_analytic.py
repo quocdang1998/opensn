@@ -14,7 +14,12 @@ exponentials with eigenvalues w1,w2. The helper delayed_phi_ratio implements
 that exact form.
 
 ANALYTIC_PASS is 1 if |FP_ratio - delayed_phi_ratio(t)| < 2% for all steps up to
-t=0.2. Parameters: beta=0.0065, lambda=0.08, k=1.2 => rho=(k-1)/k=0.166666...,
+t=0.2. ANALYTIC_MAX_REL_ERR is the largest |FP_ratio / delayed_phi_ratio(t) - 1| over those steps.
+The transport solution follows the point-kinetics solution to about 7e-5, so a tolerance of 5e-4
+holds it close while a step that leaves the stored angular flux at its old value (FP_ratio stays at
+its first-step value, 1.1% low at t=0.2) fails.
+
+Parameters: beta=0.0065, lambda=0.08, k=1.2 => rho=(k-1)/k=0.166666...,
 nu_total=2.0, sigma_f=0.18, Lambda = 1/(v*nu*sigma_f) = 1/0.36 ≈ 2.7778. These
 are the inputs to delayed_phi_ratio. ANALYTIC_PASS validates delayed source and
 precursor updates against the semi-analytic solution.
@@ -154,6 +159,7 @@ if __name__ == "__main__":
     t_end = 0.2
     rel_tol = 2.0e-2
     ok = True
+    max_rel_err = 0.0
     if rank == 0:
         print("step time ratio_numeric ratio_analytic")
     step = 0
@@ -169,6 +175,8 @@ if __name__ == "__main__":
             print(f"{step:4d} {t_to:10.4e} {ratio_num:12.6e} {ratio_ana:12.6e}")
         if abs(ratio_num - ratio_ana) > rel_tol * ratio_ana:
             ok = False
+        max_rel_err = max(max_rel_err, abs(ratio_num / ratio_ana - 1.0))
 
     if rank == 0:
         print(f"ANALYTIC_PASS {1 if ok else 0}")
+        print(f"ANALYTIC_MAX_REL_ERR {max_rel_err:.6e}")

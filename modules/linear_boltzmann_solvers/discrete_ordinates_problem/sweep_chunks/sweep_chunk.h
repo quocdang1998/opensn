@@ -94,11 +94,28 @@ public:
    */
   virtual void ZeroDestinationPhi();
 
-  /// Sets the groupset's output angular flux to zero.
-  void ZeroDestinationPsi() { destination_psi_.Zero(groupset_.id); }
+  /**
+   * Sets the groupset's output angular flux to zero. A time-dependent chunk keeps psi^n there,
+   * which every sweep of a time step reads, so it is left unchanged.
+   */
+  void ZeroDestinationPsi()
+  {
+    if (not IsTimeDependent())
+      destination_psi_.Zero(groupset_.id);
+  }
 
   /// Returns true if the groupset's angular flux storage is allocated.
   bool SaveAngularFluxEnabled() const { return destination_psi_.IsAllocated(groupset_.id); }
+
+  /**
+   * Returns the angular-flux storage that the current sweep writes, with the layout of
+   * destination_psi_, or nullptr if the sweep writes none. A steady-state sweep writes
+   * destination_psi_ when it is allocated.
+   */
+  virtual PsiLocalStorage* GetAngularFluxStore()
+  {
+    return SaveAngularFluxEnabled() ? &destination_psi_ : nullptr;
+  }
 
   /**
    * Copies the groupset's angular flux from the device to the host.
@@ -115,6 +132,13 @@ public:
 
   /// Include contribution from previous psi_n in RHS source term
   void IncludeRHSTimeTerm(bool status) { include_rhs_time_term_ = status; }
+
+  /**
+   * Makes the sweeps of a time-dependent chunk overwrite the stored angular flux psi^n with
+   * psi^{n+1}. Otherwise they read psi^n and leave it unchanged, so that every sweep of a time step
+   * reads the same psi^n. Only the last sweep of a step sets it. Steady-state chunks ignore it.
+   */
+  void AdvanceAngularFlux(bool status) { advance_angular_flux_ = status; }
 
   virtual bool IsTimeDependent() const { return false; }
 
@@ -200,14 +224,16 @@ protected:
   /**
    * Overwrite the scalar flux moments and outflows of a time-dependent sweep.
    *
-   * The moments are those of psi^{n+theta} = theta psi^{n+1} + (1 - theta) psi^n, while
-   * destination_psi_ holds psi^{n+1}. The combination is evaluated value by value.
+   * The moments are those of psi^{n+theta} = theta psi^{n+1} + (1 - theta) psi^n. The
+   * combination is evaluated value by value.
    *
    * \param angle_agg Angle aggregation of the groupset; its order fixes the summation order.
+   * \param psi_new Angular flux psi^{n+1} of the sweep, with the layout of destination_psi_.
    * \param psi_old Angular flux psi^n at the start of the time step.
    * \param theta Time-integration parameter of the theta scheme.
    */
   void ComputeTimeDependentDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
+                                                       const PsiLocalStorage& psi_new,
                                                        const PsiLocalStorage& psi_old,
                                                        double theta);
 
@@ -231,6 +257,8 @@ protected:
   PsiLocalStorage& destination_psi_;
   bool surface_source_active_ = false;
   bool include_rhs_time_term_ = true;
+  /// See AdvanceAngularFlux().
+  bool advance_angular_flux_ = false;
   const Cell* cell_;
 
 private:

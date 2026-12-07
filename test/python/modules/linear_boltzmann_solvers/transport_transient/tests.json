@@ -547,6 +547,23 @@
     ]
   },
   {
+    "file": "transient_zero_1d_restart.py",
+    "comment": "1D 2-group scattered transient restart on GPUs (AAH) reproduces a continuous four-step solve",
+    "outfileprefix": "transient_zero_1d_restart_gpu",
+    "num_procs": 4,
+    "requires_gpu": true,
+    "args": ["use_gpus=True"],
+    "checks": [
+      {
+        "type": "FloatCompare",
+        "key": "TRANSIENT_RESTART_PASS",
+        "wordnum": 1,
+        "gold": 1,
+        "abs_tol": 1e-12
+      }
+    ]
+  },
+  {
     "file": "transient_zero_1d_restart_cbc.py",
     "comment": "1D 2-group scattered transient restart reproduces a continuous four-step solve (CBC)",
     "num_procs": 4,
@@ -852,6 +869,13 @@
         "wordnum": 1,
         "gold": 1,
         "abs_tol": 1e-12
+      },
+      {
+        "type": "FloatCompare",
+        "key": "ANALYTIC_MAX_REL_ERR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 5e-4
       }
     ]
   },
@@ -1458,6 +1482,13 @@
         "wordnum": 1,
         "gold": 1,
         "abs_tol": 1e-12
+      },
+      {
+        "type": "FloatCompare",
+        "key": "ANALYTIC_MAX_REL_ERR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 5e-4
       }
     ]
   },
@@ -1475,6 +1506,13 @@
         "wordnum": 1,
         "gold": 1,
         "abs_tol": 1e-12
+      },
+      {
+        "type": "FloatCompare",
+        "key": "ANALYTIC_MAX_REL_ERR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 5e-4
       }
     ]
   },
@@ -1818,6 +1856,37 @@
     ]
   },
   {
+    "file": "transient_reconstructed_keigen_restart.py",
+    "comment": "Angular flux reconstructed on the host from a steady state drives GPU transient sweeps (AAH) that follow the exact recurrence",
+    "outfileprefix": "transient_reconstructed_keigen_restart_gpu",
+    "num_procs": 2,
+    "requires_gpu": true,
+    "args": ["use_gpus=True"],
+    "checks": [
+      {
+        "type": "FloatCompare",
+        "key": "RECON_MOMENT_ERROR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 1e-09
+      },
+      {
+        "type": "FloatCompare",
+        "key": "RECON_EIGEN_ANGULAR_ERROR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 1e-09
+      },
+      {
+        "type": "FloatCompare",
+        "key": "RECON_TRANSIENT_ERROR",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 1e-09
+      }
+    ]
+  },
+  {
     "file": "transient_xs_velocity_rejections.py",
     "comment": "Time-dependent mode rejects cross sections without velocities (construction, mode switch, XS swap mid-transient); the rejected swap leaves the exact infinite-medium backward Euler update unchanged",
     "num_procs": 2,
@@ -2045,6 +2114,23 @@
     "file": "transient_dsa_time_absorption.py",
     "comment": "WGDSA/TGDSA in transients include the time absorption 1/(v theta dt); Richardson with DSA at small and changing dt, with an XS swap, matches unaccelerated GMRES (1 rank: direct diffusion solves)",
     "num_procs": 1,
+    "checks": [
+      {
+        "type": "FloatCompare",
+        "key": "DSA_TRANSIENT_MAX_REL_DIFF",
+        "wordnum": 1,
+        "gold": 0.0,
+        "abs_tol": 1e-07
+      }
+    ]
+  },
+  {
+    "file": "transient_dsa_time_absorption.py",
+    "comment": "WGDSA/TGDSA transient on GPUs (AAH): Richardson with DSA, which ends each step with one more sweep, matches unaccelerated GMRES, which ends it with its deferred final sweep",
+    "outfileprefix": "transient_dsa_time_absorption_gpu",
+    "num_procs": 1,
+    "requires_gpu": true,
+    "args": ["use_gpus=True"],
     "checks": [
       {
         "type": "FloatCompare",
