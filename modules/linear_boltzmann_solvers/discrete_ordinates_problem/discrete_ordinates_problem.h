@@ -7,6 +7,7 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/sweep/boundary/boundary_definition.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/sweep/boundary/boundary_bank.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/sweep_chunks/sweep_chunk.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/psi_storage/psi_local_storage.h"
 #include "framework/mesh/mesh/mesh.h"
 #include "framework/parameters/parameter_block.h"
 #include <map>
@@ -131,17 +132,17 @@ public:
    * restart I/O, and angular-flux I/O. User-facing Python APIs expose copies or field
    * functions rather than mutable access to this storage.
    */
-  /// Read/write access to newest updated angular flux vector.
-  std::vector<std::vector<double>>& GetPsiNewLocal();
+  /// Read/write access to the newest angular flux. See PsiLocalStorage for the layout.
+  PsiLocalStorage& GetPsiNewLocal();
 
-  /// Read access to newest updated angular flux vector.
-  const std::vector<std::vector<double>>& GetPsiNewLocal() const;
+  /// Read access to the newest angular flux.
+  const PsiLocalStorage& GetPsiNewLocal() const;
 
-  /// Read/write access to newest updated angular flux vector.
-  std::vector<std::vector<double>>& GetPsiOldLocal();
+  /// Read/write access to the angular flux at the start of the time step.
+  PsiLocalStorage& GetPsiOldLocal();
 
-  /// Read access to previous angular flux vector.
-  const std::vector<std::vector<double>>& GetPsiOldLocal() const;
+  /// Read access to the angular flux at the start of the time step.
+  const PsiLocalStorage& GetPsiOldLocal() const;
 
   /// Read/write access to cellwise scalar CSDA slope moments \phi_{E,g}.
   std::vector<double>& GetPhiENewLocal();
@@ -452,8 +453,10 @@ protected:
   std::size_t max_angleset_size_ = 0;
   /// Max group-set size.
   unsigned int max_groupset_size_ = 0;
-  std::vector<std::vector<double>> psi_new_local_;
-  std::vector<std::vector<double>> psi_old_local_;
+  /// Newest angular flux. Created in BuildRuntimeData; CPU or GPU storage by use_gpus_.
+  std::unique_ptr<PsiLocalStorage> psi_new_local_;
+  /// Angular flux at the start of the time step. Allocated only in time-dependent mode.
+  std::unique_ptr<PsiLocalStorage> psi_old_local_;
   std::vector<double> phi_e_new_local_;
   std::optional<SweepChunkMode> sweep_chunk_mode_;
   std::string uncollided_flux_file_;
@@ -509,15 +512,15 @@ private:
                       std::map<uint64_t, std::shared_ptr<SweepBoundary>>& boundaries,
                       int maximum_message_size,
                       const SweepCommunicator& sweep_communicator);
-  std::shared_ptr<SweepChunk> CreateAAHD_SweepChunk(LBSGroupset& groupset);
+  /// Creates the device AAH sweep chunk, the time-dependent one if `time_dependent`.
+  std::shared_ptr<SweepChunk> CreateAAHD_SweepChunk(LBSGroupset& groupset, bool time_dependent);
 
   std::shared_ptr<FLUDS> CreateCBCD_FLUDS(std::size_t num_groups,
                                           std::size_t num_angles,
                                           std::size_t num_local_cells,
                                           const FLUDSCommonData& common_data,
                                           const UnknownManager& psi_uk_man,
-                                          const SpatialDiscretization& sdm,
-                                          bool save_angular_flux);
+                                          const SpatialDiscretization& sdm);
 
   std::shared_ptr<AngleSet>
   CreateCBCD_AngleSet(size_t id,
@@ -529,6 +532,11 @@ private:
                       const SweepCommunicator& sweep_communicator);
   std::shared_ptr<SweepChunk> CreateCBCDSweepChunk(LBSGroupset& groupset);
 
+  /**
+   * Configures the angular-flux storage for the current angle sets and allocates or releases each
+   * groupset's psi_new and psi_old for the current mode and options. Runs after the angle sets
+   * exist and, on GPUs, after SortAngleSetsAngleIndices has ordered them.
+   */
   void UpdateAngularFluxStorage();
   void TransformAdjointSolutionOrientation();
   void UpdateAngularFluxFieldFunction(FieldFunctionGridBased& ff,

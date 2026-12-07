@@ -38,7 +38,8 @@ protected:
   void Sweep_FixedN(AngleSet& angle_set);
 
   DiscreteOrdinatesProblem& problem_;
-  const std::vector<double>& psi_old_;
+  /// Angular flux at the start of the time step, owned by the problem.
+  const CpuPsiLocalStorage& psi_old_;
 
   CBC_FLUDS* fluds_ = nullptr;
   CBC_AsynchronousCommunicator* async_comm_ = nullptr;

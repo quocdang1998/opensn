@@ -41,6 +41,12 @@ public:
   using SweepChunk::Sweep;
   void Sweep(const std::vector<std::uint32_t>& cell_local_ids, std::size_t angle_set_id);
 
+  /// Point the kernel arguments at the current angular-flux storage.
+  void BeginSweep() override;
+
+  /// Copy the groupset's angular flux from the device to the host.
+  void CopyDestinationPsiToHost() override;
+
 private:
   DiscreteOrdinatesProblem& problem_;
   std::vector<CBCD_AngleSet*> angle_sets_;

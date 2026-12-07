@@ -13,7 +13,7 @@ namespace opensn
 
 CBCSweepChunkTD::CBCSweepChunkTD(DiscreteOrdinatesProblem& problem, LBSGroupset& groupset)
   : SweepChunk(problem.GetPhiNewLocal(),
-               problem.GetPsiNewLocal()[groupset.id],
+               problem.GetPsiNewLocal(),
                problem.GetGrid(),
                problem.GetSpatialDiscretization(),
                problem.GetUnitCellMatrices(),
@@ -27,7 +27,7 @@ CBCSweepChunkTD::CBCSweepChunkTD(DiscreteOrdinatesProblem& problem, LBSGroupset&
                problem.GetMaxCellDOFCount(),
                problem.GetMinCellDOFCount()),
     problem_(problem),
-    psi_old_(problem.GetPsiOldLocal()[groupset.id]),
+    psi_old_(AsCpuPsiLocalStorage(problem.GetPsiOldLocal())),
     sweep_impl_td_(&CBCSweepChunkTD::Sweep_Generic)
 {
   if (problem.UseGPUs())

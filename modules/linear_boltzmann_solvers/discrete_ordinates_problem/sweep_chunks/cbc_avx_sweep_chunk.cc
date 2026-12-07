@@ -90,11 +90,7 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
       tau_gsg[gsg] = inv_velg[gs_gi + gsg] * inv_theta * inv_dt;
   }
 
-  const double* psi_old = nullptr;
-  if constexpr (time_dependent)
-    psi_old =
-      &sweep_chunk
-         .psi_old_[sweep_chunk.discretization_.MapDOFLocal(cell, 0, groupset.psi_uk_man_, 0, 0)];
+  auto& destination_psi = AsCpuPsiLocalStorage(sweep_chunk.destination_psi_);
 
   const auto& as_angle_indices = angle_set.GetAngleIndices();
   PrepareNonlocalOutgoingPsi(sweep_chunk.workspace_,
@@ -111,6 +107,11 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
     const auto direction_num = as_angle_indices[as_ss_idx];
     const auto& omega = groupset.quadrature->GetOmega(direction_num);
     const auto wt = groupset.quadrature->GetWeight(direction_num);
+
+    // psi_old of this cell and direction, group-major like b: group g at node i is g * N + i.
+    const double* psi_old = nullptr;
+    if constexpr (time_dependent)
+      psi_old = sweep_chunk.psi_old_.GetCellAngleData(cell_local_id, direction_num, groupset.id);
 
     std::fill(b.begin(), b.end(), 0.0);
 
@@ -223,12 +224,9 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
           if (sweep_chunk.include_rhs_time_term_ and psi_old)
           {
             const double tau = tau_gsg[gsg];
+            const double* __restrict psi_old_g = psi_old + static_cast<std::size_t>(gsg) * NumNodes;
             for (std::size_t j = 0; j < NumNodes; ++j)
-            {
-              const std::size_t imap = j * sweep_chunk.groupset_angle_group_stride_ +
-                                       direction_num * sweep_chunk.groupset_group_stride_;
-              nodal_source[j] += tau * psi_old[imap + gsg];
-            }
+              nodal_source[j] += tau * psi_old_g[j];
           }
         }
 
@@ -305,35 +303,22 @@ CBC_Sweep_FixedN(SweepChunkT& sweep_chunk, AngleSet& angle_set)
 
     if (sweep_chunk.SaveAngularFluxEnabled())
     {
-      auto* psi_new = &sweep_chunk.destination_psi_[sweep_chunk.discretization_.MapDOFLocal(
-        cell, 0, groupset.psi_uk_man_, 0, 0)];
-
-      double theta = 1.0;
-      double inv_theta = 1.0;
+      // The storage holds a cell and direction group-major, like b, so the save is sequential.
+      double* __restrict psi_new =
+        destination_psi.GetCellAngleData(cell_local_id, direction_num, groupset.id);
+      const std::size_t num_values = static_cast<std::size_t>(gs_size) * NumNodes;
       if constexpr (time_dependent)
       {
-        theta = sweep_chunk.problem_.GetTheta();
-        inv_theta = 1.0 / theta;
-      }
-
-      PRAGMA_UNROLL
-      for (std::size_t i = 0; i < NumNodes; ++i)
-      {
-        const std::size_t imap = i * sweep_chunk.groupset_angle_group_stride_ +
-                                 direction_num * sweep_chunk.groupset_group_stride_;
-
-        for (std::size_t gsg = 0; gsg < gs_size; ++gsg)
+        const double theta = sweep_chunk.problem_.GetTheta();
+        const double inv_theta = 1.0 / theta;
+        for (std::size_t k = 0; k < num_values; ++k)
         {
-          const double psi_sol = b[gsg * NumNodes + i];
-          if constexpr (time_dependent)
-          {
-            const double psi_old_val = psi_old ? psi_old[imap + gsg] : 0.0;
-            psi_new[imap + gsg] = inv_theta * (psi_sol + (theta - 1.0) * psi_old_val);
-          }
-          else
-            psi_new[imap + gsg] = psi_sol;
+          const double psi_old_val = psi_old ? psi_old[k] : 0.0;
+          psi_new[k] = inv_theta * (b[k] + (theta - 1.0) * psi_old_val);
         }
       }
+      else
+        std::copy_n(b.data(), num_values, psi_new);
     }
 
     for (std::size_t f = 0; f < cell_num_faces; ++f)

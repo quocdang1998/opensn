@@ -276,8 +276,8 @@ TransientSolver::InitializeSolver()
   {
     do_problem_->ZeroPhi();
     do_problem_->ZeroPrecursors();
-    for (auto& psi : psi_new_local)
-      std::fill(psi.begin(), psi.end(), 0.0);
+    for (std::size_t gs = 0; gs < psi_new_local.GetNumGroupsets(); ++gs)
+      psi_new_local.Zero(gs);
   }
 
   CheckPrecursorStatus();
@@ -441,7 +441,11 @@ TransientSolver::AdvanceSolver()
   {
     // Leave the problem at the start of the step: a failed solve leaves a partial phi and psi.
     phi_new_local.Assign(phi_prev_local_);
-    do_problem_->GetPsiNewLocal() = do_problem_->GetPsiOldLocal();
+    auto& psi_new = do_problem_->GetPsiNewLocal();
+    const auto& psi_old = do_problem_->GetPsiOldLocal();
+    for (std::size_t gs = 0; gs < psi_new.GetNumGroupsets(); ++gs)
+      if (psi_old.IsAllocated(gs))
+        psi_new.CopyFrom(psi_old, gs);
     do_problem_->SetTime(current_time_);
     throw;
   }

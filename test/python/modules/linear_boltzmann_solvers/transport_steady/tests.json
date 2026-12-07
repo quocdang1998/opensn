@@ -2986,6 +2986,45 @@
   },
   {
     "file": "deterministic_sweeps.py",
+    "comment": "deterministic_sweeps: repeated 2-rank GPU AAH theta=0.5 transient steps agree bitwise, match the default mode to round-off, and conserve particles",
+    "outfileprefix": "deterministic_sweeps_transient_aah_gpu",
+    "num_procs": 2,
+    "requires_gpu": true,
+    "args": [
+      "case=\"transient\"",
+      "sweep_type=\"AAH\"",
+      "use_gpus=True"
+    ],
+    "checks": [
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_PHI_REPEAT_MATCH=", "goldvalue": 1, "abs_tol": 0},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_LEAKAGE_REPEAT_MATCH=", "goldvalue": 1, "abs_tol": 0},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_VS_DEFAULT_PHI_REL_DIFF=", "goldvalue": 0, "abs_tol": 1e-10},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_VS_DEFAULT_LEAKAGE_REL_DIFF=", "goldvalue": 0, "abs_tol": 1e-10},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_RELATIVE_BALANCE=", "goldvalue": 0, "abs_tol": 1e-10}
+    ]
+  },
+  {
+    "file": "deterministic_sweeps.py",
+    "comment": "deterministic_sweeps: repeated 2-rank GPU fused AAH theta=0.5 transient steps agree bitwise, match the default mode to round-off, and conserve particles",
+    "outfileprefix": "deterministic_sweeps_transient_aah_fused_gpu",
+    "num_procs": 2,
+    "requires_gpu": true,
+    "args": [
+      "case=\"transient\"",
+      "sweep_type=\"AAH\"",
+      "use_gpus=True",
+      "fused_aao_sweep=True"
+    ],
+    "checks": [
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_PHI_REPEAT_MATCH=", "goldvalue": 1, "abs_tol": 0},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_LEAKAGE_REPEAT_MATCH=", "goldvalue": 1, "abs_tol": 0},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_VS_DEFAULT_PHI_REL_DIFF=", "goldvalue": 0, "abs_tol": 1e-10},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_VS_DEFAULT_LEAKAGE_REL_DIFF=", "goldvalue": 0, "abs_tol": 1e-10},
+      {"type": "KeyValuePair", "key": "DETERMINISTIC_RELATIVE_BALANCE=", "goldvalue": 0, "abs_tol": 1e-10}
+    ]
+  },
+  {
+    "file": "deterministic_sweeps.py",
     "comment": "deterministic_sweeps: repeated 2-rank GPU AAH power iterations with CMFD agree bitwise, match the default mode to the k tolerance, and conserve particles",
     "outfileprefix": "deterministic_sweeps_keigen_cmfd_aah_gpu",
     "num_procs": 2,

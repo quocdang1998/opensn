@@ -13,6 +13,9 @@ Uses a small orthogonal mesh with:
 The pulse is active for t <= 0.1. Boundary conditions are evaluated at
 t^{n+theta}, which is t^{n+1} for backward Euler, so with dt = 0.1 only the
 first step sees the pulse and the second step is source-free.
+
+Options: ``use_gpus`` (default False) runs the sweeps on GPUs, and ``fused_aao_sweep`` (default
+False, GPU only) uses the fused all-at-once scheduler.
 """
 
 import os
@@ -23,6 +26,9 @@ from mpi4py import MPI
 comm = MPI.COMM_WORLD
 rank = comm.rank
 size = comm.size
+
+USE_GPUS = globals().get("use_gpus", False)
+FUSED = globals().get("fused_aao_sweep", False)
 
 _mpi_ops = {"sum": MPI.SUM, "max": MPI.MAX, "min": MPI.MIN, "bor": MPI.BOR}
 
@@ -63,6 +69,15 @@ if __name__ == "__main__":
         omega = quad.omegas[angle]
         return 0.25 if omega.y > 0.0 and time <= 0.1 else 0.0
 
+    options = {
+        "save_angular_flux": True,
+        "use_precursors": False,
+        "verbose_inner_iterations": False,
+        "verbose_outer_iterations": False,
+    }
+    if USE_GPUS:
+        options["fused_aao_sweep"] = FUSED
+
     problem = DiscreteOrdinatesProblem(
         mesh=grid,
         num_groups=1,
@@ -95,12 +110,8 @@ if __name__ == "__main__":
             {"name": "zmin", "type": "vacuum"},
             {"name": "zmax", "type": "vacuum"},
         ],
-        options={
-            "save_angular_flux": True,
-            "use_precursors": False,
-            "verbose_inner_iterations": False,
-            "verbose_outer_iterations": False,
-        },
+        options=options,
+        use_gpus=USE_GPUS,
     )
 
     solver = TransientSolver(problem=problem, dt=0.1, theta=1.0, initial_state="zero")

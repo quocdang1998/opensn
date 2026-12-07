@@ -139,20 +139,9 @@ DiscreteOrdinatesProblemIO::ReadRestartData(DiscreteOrdinatesProblem& do_problem
   {
     if (not steady_to_transient_initial_condition)
     {
+      // The files hold the nodal order; the storage converts it to its own layout.
       auto& psi_old_local = do_problem.GetPsiOldLocal();
       auto& psi_new_local = do_problem.GetPsiNewLocal();
-      std::vector<size_t> expected_psi_old_sizes;
-      std::vector<size_t> expected_psi_new_sizes;
-      expected_psi_old_sizes.reserve(psi_old_local.size());
-      expected_psi_new_sizes.reserve(psi_new_local.size());
-      for (const auto& psi : psi_old_local)
-        expected_psi_old_sizes.push_back(psi.size());
-      for (const auto& psi : psi_new_local)
-        expected_psi_new_sizes.push_back(psi.size());
-      psi_old_local.clear();
-      psi_new_local.clear();
-      psi_old_local.reserve(do_problem.GetGroupsets().size());
-      psi_new_local.reserve(do_problem.GetGroupsets().size());
 
       for (size_t gsid = 0; gsid < do_problem.GetGroupsets().size(); ++gsid)
       {
@@ -162,8 +151,10 @@ DiscreteOrdinatesProblemIO::ReadRestartData(DiscreteOrdinatesProblem& do_problem
         const auto new_name = "psi_new_gs" + std::to_string(gsid);
         const bool has_psi_old = H5Has(file_id, old_name);
         const bool has_psi_new = H5Has(file_id, new_name);
-        const size_t expected_old_size = expected_psi_old_sizes.at(gsid);
-        const size_t expected_new_size = expected_psi_new_sizes.at(gsid);
+        const size_t expected_old_size =
+          psi_old_local.IsAllocated(gsid) ? psi_old_local.Size(gsid) : 0;
+        const size_t expected_new_size =
+          psi_new_local.IsAllocated(gsid) ? psi_new_local.Size(gsid) : 0;
 
         OpenSnInvalidArgumentIf(
           not has_psi_old and not has_psi_new,
@@ -182,8 +173,11 @@ DiscreteOrdinatesProblemIO::ReadRestartData(DiscreteOrdinatesProblem& do_problem
         if (psi_old.empty())
           psi_old = psi_new;
 
-        psi_old_local.push_back(std::move(psi_old));
-        psi_new_local.push_back(std::move(psi_new));
+        // A failed read leaves the vectors empty and the stored values unchanged.
+        if (not psi_old.empty())
+          psi_old_local.SetNodalVector(gsid, psi_old);
+        if (not psi_new.empty())
+          psi_new_local.SetNodalVector(gsid, psi_new);
       }
     }
   }
@@ -195,19 +189,19 @@ DiscreteOrdinatesProblemIO::ReadRestartData(DiscreteOrdinatesProblem& do_problem
   {
     auto& psi_old_local = do_problem.GetPsiOldLocal();
     auto& psi_new_local = do_problem.GetPsiNewLocal();
-    for (size_t gsid = 0; gsid < psi_new_local.size(); ++gsid)
+    for (size_t gsid = 0; gsid < psi_new_local.GetNumGroupsets(); ++gsid)
     {
       const auto new_name = "psi_new_gs" + std::to_string(gsid);
-      if (psi_new_local[gsid].empty() or not H5Has(file_id, new_name))
+      if (not psi_new_local.IsAllocated(gsid) or not H5Has(file_id, new_name))
         continue;
       std::vector<double> psi_new;
       success &= ReadSizedDoubleVector(
-        file_id, new_name, psi_new, psi_new_local[gsid].size(), do_problem.GetName());
+        file_id, new_name, psi_new, psi_new_local.Size(gsid), do_problem.GetName());
       if (success)
       {
-        psi_new_local[gsid] = psi_new;
-        if (gsid < psi_old_local.size() and psi_old_local[gsid].size() == psi_new.size())
-          psi_old_local[gsid] = std::move(psi_new);
+        psi_new_local.SetNodalVector(gsid, psi_new);
+        if (psi_old_local.IsAllocated(gsid))
+          psi_old_local.SetNodalVector(gsid, psi_new);
       }
     }
   }
@@ -267,13 +261,14 @@ DiscreteOrdinatesProblemIO::WriteRestartData(const DiscreteOrdinatesProblem& do_
     const auto& psi_old_local = do_problem.GetPsiOldLocal();
     const auto& psi_new_local = do_problem.GetPsiNewLocal();
 
-    for (size_t gsid = 0; gsid < psi_old_local.size(); ++gsid)
+    // The files hold the nodal order, whatever the storage layout.
+    for (size_t gsid = 0; gsid < psi_old_local.GetNumGroupsets(); ++gsid)
       success &= H5WriteDataset1D<double>(
-        file_id, "psi_old_gs" + std::to_string(gsid), psi_old_local.at(gsid));
+        file_id, "psi_old_gs" + std::to_string(gsid), psi_old_local.GetNodalVector(gsid));
 
-    for (size_t gsid = 0; gsid < psi_new_local.size(); ++gsid)
+    for (size_t gsid = 0; gsid < psi_new_local.GetNumGroupsets(); ++gsid)
       success &= H5WriteDataset1D<double>(
-        file_id, "psi_new_gs" + std::to_string(gsid), psi_new_local.at(gsid));
+        file_id, "psi_new_gs" + std::to_string(gsid), psi_new_local.GetNodalVector(gsid));
   }
 
   return success;

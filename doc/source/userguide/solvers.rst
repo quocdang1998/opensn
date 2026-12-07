@@ -555,9 +555,15 @@ Use it when:
 Supported problems
 ------------------
 
-Transient solves do not currently support GPU acceleration, curvilinear (RZ or
-1D spherical) geometry, or adjoint mode. A problem with any of these is rejected when it is
-created with ``time_dependent=True`` or switched with ``SetTimeDependentMode()``.
+Transient solves do not currently support curvilinear (RZ or 1D spherical) geometry, adjoint
+mode, or GPU acceleration with ``sweep_type="CBC"``. A problem with any of these is rejected when
+it is created with ``time_dependent=True`` or switched with ``SetTimeDependentMode()``.
+
+With ``use_gpus=True`` and ``sweep_type="AAH"``, the transient sweeps run on the GPU with either
+the all-at-once scheduler or ``options.fused_aao_sweep=True``. They solve the same theta-scheme
+equations as the CPU sweeps, so the two agree to floating-point rounding and iteration tolerance.
+The angular flux at the start and end of each step stays on the GPU between sweeps, and the end of
+each sweep copies it to the host once.
 
 Constructor
 -----------

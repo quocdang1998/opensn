@@ -11,6 +11,7 @@
 #include "modules/linear_boltzmann_solvers/lbs_problem/flux_moment_layout.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/lbs_view.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/groupset_blocked_vector.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/psi_storage/psi_local_storage.h"
 #include <algorithm>
 #include <functional>
 #include <span>
@@ -33,7 +34,7 @@ public:
    * fetches it with FetchFluxBlocks at the start of each sweep, because a solver may redirect it.
    */
   SweepChunk(GroupsetBlockedVector& destination_phi,
-             std::vector<double>& destination_psi,
+             PsiLocalStorage& destination_psi,
              const std::shared_ptr<Mesh>& grid,
              const SpatialDiscretization& discretization,
              const std::vector<UnitCellMatrices>& unit_cell_matrices,
@@ -57,9 +58,6 @@ public:
       num_moments_(num_moments),
       max_num_cell_dofs_(max_num_cell_dofs),
       min_num_cell_dofs_(min_num_cell_dofs),
-      groupset_angle_group_stride_(groupset_.psi_uk_man_.GetNumberOfUnknowns() *
-                                   groupset_.GetNumGroups()),
-      groupset_group_stride_(groupset_.GetNumGroups()),
       destination_phi_owner_(destination_phi),
       flux_block_(flux_block),
       destination_psi_(destination_psi),
@@ -96,11 +94,18 @@ public:
    */
   virtual void ZeroDestinationPhi();
 
-  /// Sets all elements of the output angular flux vector to zero.
-  void ZeroDestinationPsi() { (destination_psi_).assign((destination_psi_).size(), 0.0); }
+  /// Sets the groupset's output angular flux to zero.
+  void ZeroDestinationPsi() { destination_psi_.Zero(groupset_.id); }
 
-  /// Returns true if angular flux storage is allocated.
-  bool SaveAngularFluxEnabled() const { return not destination_psi_.empty(); }
+  /// Returns true if the groupset's angular flux storage is allocated.
+  bool SaveAngularFluxEnabled() const { return destination_psi_.IsAllocated(groupset_.id); }
+
+  /**
+   * Copies the groupset's angular flux from the device to the host.
+   * The sweep scheduler calls this after EndSweep, when every stream of the sweep has completed.
+   * Device sweep chunks override it; host chunks write the host values directly.
+   */
+  virtual void CopyDestinationPsiToHost() {}
 
   /// Activates or deactivates the surface src flag.
   void SetBoundarySourceActiveFlag(bool flag_value) { surface_source_active_ = flag_value; }
@@ -186,26 +191,24 @@ protected:
   GroupsetMoments GetGroupsetMoments();
 
   /**
-   * Overwrite the scalar flux moments and outflows with fixed-order sums over an angular flux.
+   * Overwrite the scalar flux moments and outflows with fixed-order sums over destination_psi_.
    *
    * \param angle_agg Angle aggregation of the groupset; its order fixes the summation order.
-   * \param psi Angular flux laid out like destination_psi_.
    */
-  void ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
-                                          const std::vector<double>& psi);
+  void ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg);
 
   /**
    * Overwrite the scalar flux moments and outflows of a time-dependent sweep.
    *
    * The moments are those of psi^{n+theta} = theta psi^{n+1} + (1 - theta) psi^n, while
-   * destination_psi_ holds psi^{n+1}.
+   * destination_psi_ holds psi^{n+1}. The combination is evaluated value by value.
    *
    * \param angle_agg Angle aggregation of the groupset; its order fixes the summation order.
    * \param psi_old Angular flux psi^n at the start of the time step.
    * \param theta Time-integration parameter of the theta scheme.
    */
   void ComputeTimeDependentDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
-                                                       const std::vector<double>& psi_old,
+                                                       const PsiLocalStorage& psi_old,
                                                        double theta);
 
   const std::shared_ptr<Mesh> grid_;
@@ -221,15 +224,11 @@ protected:
   const unsigned int num_moments_;
   const unsigned int max_num_cell_dofs_;
   const unsigned int min_num_cell_dofs_;
-  const size_t groupset_angle_group_stride_;
-  const size_t groupset_group_stride_;
   GroupsetBlockedVector& destination_phi_owner_;
   const std::size_t flux_block_;
   /// Groupset block of the scalar flux moments, set by FetchFluxBlocks.
   std::span<double> destination_phi_;
-  std::vector<double>& destination_psi_;
-  /// Angular flux at time n + theta, used by ComputeTimeDependentDestinationsFromAngularFlux.
-  std::vector<double> psi_theta_;
+  PsiLocalStorage& destination_psi_;
   bool surface_source_active_ = false;
   bool include_rhs_time_term_ = true;
   const Cell* cell_;

@@ -13,7 +13,7 @@ namespace opensn
 
 AAHSweepChunkTD::AAHSweepChunkTD(DiscreteOrdinatesProblem& problem, LBSGroupset& groupset)
   : SweepChunk(problem.GetPhiNewLocal(),
-               problem.GetPsiNewLocal()[groupset.id],
+               problem.GetPsiNewLocal(),
                problem.GetGrid(),
                problem.GetSpatialDiscretization(),
                problem.GetUnitCellMatrices(),
@@ -27,7 +27,7 @@ AAHSweepChunkTD::AAHSweepChunkTD(DiscreteOrdinatesProblem& problem, LBSGroupset&
                problem.GetMaxCellDOFCount(),
                problem.GetMinCellDOFCount()),
     problem_(problem),
-    psi_old_(problem.GetPsiOldLocal()[groupset.id])
+    psi_old_(AsCpuPsiLocalStorage(problem.GetPsiOldLocal()))
 {
   if (problem.UseGPUs())
     throw std::runtime_error("Time-dependent calculations do not yet support GPUs.\n");
@@ -98,10 +98,8 @@ AAHSweepChunkTD::Sweep_Generic(AngleSet& angle_set)
                     max_num_cell_dofs_,
                     min_num_cell_dofs_,
                     SaveAngularFluxEnabled(),
-                    groupset_angle_group_stride_,
-                    groupset_group_stride_,
                     destination_phi_,
-                    destination_psi_,
+                    AsCpuPsiLocalStorage(destination_psi_),
                     surface_source_active_,
                     include_rhs_time_term_,
                     problem_,
@@ -129,10 +127,8 @@ AAHSweepChunkTD::Sweep_FixedN(AngleSet& angle_set)
                     max_num_cell_dofs_,
                     min_num_cell_dofs_,
                     SaveAngularFluxEnabled(),
-                    groupset_angle_group_stride_,
-                    groupset_group_stride_,
                     destination_phi_,
-                    destination_psi_,
+                    AsCpuPsiLocalStorage(destination_psi_),
                     surface_source_active_,
                     include_rhs_time_term_,
                     problem_,

@@ -369,24 +369,20 @@ ComputeBalanceTable(DiscreteOrdinatesProblem& do_problem,
         const auto num_angles = quad->GetNumAngles();
         const auto first_grp = groupset.first_group;
         const auto num_gs_groups = groupset.GetNumGroups();
-        const size_t groupset_angle_group_stride =
-          groupset.psi_uk_man_.GetNumberOfUnknowns() * num_gs_groups;
-        const size_t groupset_group_stride = num_gs_groups;
-        const size_t base = discretization.MapDOFLocal(*cell, 0, groupset.psi_uk_man_, 0, 0);
-
         for (size_t i = 0; i < num_nodes; ++i)
         {
-          for (size_t gsg = 0; gsg < num_gs_groups; ++gsg)
+          for (unsigned int gsg = 0; gsg < num_gs_groups; ++gsg)
           {
             double phi_old = 0.0;
             double phi_new = 0.0;
             for (size_t n = 0; n < num_angles; ++n)
             {
-              const size_t imap =
-                base + i * groupset_angle_group_stride + n * groupset_group_stride;
               const double wt = quad->GetWeight(n);
-              phi_old += wt * psi_old_local[groupset.id][imap + gsg];
-              phi_new += wt * psi_new_local[groupset.id][imap + gsg];
+              const auto c = cell->local_id;
+              const auto d = static_cast<std::uint32_t>(n);
+              const auto node = static_cast<std::uint32_t>(i);
+              phi_old += wt * psi_old_local.Get(c, d, groupset.id, gsg, node);
+              phi_new += wt * psi_new_local.Get(c, d, groupset.id, gsg, node);
             }
 
             const auto g = first_grp + gsg;

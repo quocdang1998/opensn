@@ -58,37 +58,47 @@ SweepChunk::ZeroDestinationPhi()
 void
 SweepChunk::SetDestinationsFromAngularFlux(const AngleAggregation& angle_agg)
 {
-  ComputeDestinationsFromAngularFlux(angle_agg, destination_psi_);
+  ComputeDestinationsFromAngularFlux(angle_agg);
 }
 
-void
-SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
-                                               const std::vector<double>& psi)
+namespace
 {
-  OpenSnLogicalErrorIf(psi.empty(),
-                       "Rebuilding sweep destinations requires stored angular fluxes.");
-  FetchFluxBlocks();
 
-  const auto& quadrature = *groupset_.quadrature;
+/**
+ * Overwrite a groupset's scalar flux moments and outflows with fixed-order sums over the angular
+ * flux psi_at(cell_local_id, direction, group, node).
+ */
+template <typename PsiAt>
+void
+ComputeDestinations(const AngleAggregation& angle_agg,
+                    const Mesh& grid,
+                    const SpatialDiscretization& discretization,
+                    const std::vector<UnitCellMatrices>& unit_cell_matrices,
+                    const std::vector<CellLBSView>& cell_transport_views,
+                    std::vector<CellOutflowView>& cell_outflow_views,
+                    const LBSGroupset& groupset,
+                    unsigned int num_moments,
+                    std::span<double> destination_phi,
+                    const PsiAt& psi_at)
+{
+  const auto& quadrature = *groupset.quadrature;
   const auto& d2m_op = quadrature.GetDiscreteToMomentOperator();
-  const auto gs_gi = groupset_.first_group;
-  const auto gs_size = groupset_.GetNumGroups();
+  const auto gs_gi = groupset.first_group;
+  const auto gs_size = groupset.GetNumGroups();
 
-  for (const auto& cell : grid_->GetLocalCells())
+  for (const auto& cell : grid.GetLocalCells())
   {
     const auto cell_local_id = cell->local_id;
-    const auto& transport_view = cell_transport_views_[cell_local_id];
-    const auto& cell_mapping = discretization_.GetCellMapping(*cell);
-    const auto& int_s_shape_i = unit_cell_matrices_[cell_local_id].intS_shapeI;
-    auto& outflow_view = cell_outflow_views_[cell_local_id];
+    const auto& transport_view = cell_transport_views[cell_local_id];
+    const auto& cell_mapping = discretization.GetCellMapping(*cell);
+    const auto& int_s_shape_i = unit_cell_matrices[cell_local_id].intS_shapeI;
+    auto& outflow_view = cell_outflow_views[cell_local_id];
     const auto num_nodes = static_cast<size_t>(transport_view.GetNumNodes());
     const auto num_faces = cell->faces.size();
-    const double* cell_psi =
-      &psi[discretization_.MapDOFLocal(*cell, 0, groupset_.psi_uk_man_, 0, 0)];
 
     for (size_t i = 0; i < num_nodes; ++i)
-      for (unsigned int m = 0; m < num_moments_; ++m)
-        std::fill_n(&destination_phi_[transport_view.MapBlockDOF(i, m, gs_gi)], gs_size, 0.0);
+      for (unsigned int m = 0; m < num_moments; ++m)
+        std::fill_n(&destination_phi[transport_view.MapBlockDOF(i, m, gs_gi)], gs_size, 0.0);
     for (size_t f = 0; f < num_faces; ++f)
       for (unsigned int gsg = 0; gsg < gs_size; ++gsg)
         outflow_view.Zero(f, gs_gi + gsg);
@@ -99,17 +109,15 @@ SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg
       const auto& face_orientations = angle_set->GetSPDS().GetCellFaceOrientations()[cell_local_id];
       for (const auto direction_num : angle_set->GetAngleIndices())
       {
-        const double* d2m_row = d2m_op.data() + direction_num * static_cast<size_t>(num_moments_);
+        const double* d2m_row = d2m_op.data() + direction_num * static_cast<size_t>(num_moments);
         for (size_t i = 0; i < num_nodes; ++i)
         {
-          const double* psi_i =
-            cell_psi + i * groupset_angle_group_stride_ + direction_num * groupset_group_stride_;
-          for (unsigned int m = 0; m < num_moments_; ++m)
+          for (unsigned int m = 0; m < num_moments; ++m)
           {
             const auto wn_d2m = d2m_row[m];
-            double* phi = &destination_phi_[transport_view.MapBlockDOF(i, m, gs_gi)];
+            double* phi = &destination_phi[transport_view.MapBlockDOF(i, m, gs_gi)];
             for (unsigned int gsg = 0; gsg < gs_size; ++gsg)
-              phi[gsg] += wn_d2m * psi_i[gsg];
+              phi[gsg] += wn_d2m * psi_at(cell_local_id, direction_num, gsg, i);
           }
         }
 
@@ -124,10 +132,11 @@ SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg
           for (size_t fi = 0; fi < cell_mapping.GetNumFaceNodes(f); ++fi)
           {
             const int i = cell_mapping.MapFaceNode(f, fi);
-            const double* psi_i =
-              cell_psi + i * groupset_angle_group_stride_ + direction_num * groupset_group_stride_;
             for (unsigned int gsg = 0; gsg < gs_size; ++gsg)
-              outflow_view.Add(f, gs_gi + gsg, wt * mu * psi_i[gsg] * int_f_shape_i(i));
+              outflow_view.Add(f,
+                               gs_gi + gsg,
+                               wt * mu * psi_at(cell_local_id, direction_num, gsg, i) *
+                                 int_f_shape_i(i));
           }
         }
       }
@@ -135,17 +144,51 @@ SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg
   } // for cell
 }
 
+} // namespace
+
+void
+SweepChunk::ComputeDestinationsFromAngularFlux(const AngleAggregation& angle_agg)
+{
+  OpenSnLogicalErrorIf(not SaveAngularFluxEnabled(),
+                       "Rebuilding sweep destinations requires stored angular fluxes.");
+  FetchFluxBlocks();
+  const auto gs = groupset_.id;
+  const PsiLocalStorage& psi = destination_psi_;
+  ComputeDestinations(angle_agg,
+                      *grid_,
+                      discretization_,
+                      unit_cell_matrices_,
+                      cell_transport_views_,
+                      cell_outflow_views_,
+                      groupset_,
+                      num_moments_,
+                      destination_phi_,
+                      [&psi, gs](std::uint32_t c, std::uint32_t d, unsigned int g, std::uint32_t i)
+                      { return psi.Get(c, d, gs, g, i); });
+}
+
 void
 SweepChunk::ComputeTimeDependentDestinationsFromAngularFlux(const AngleAggregation& angle_agg,
-                                                            const std::vector<double>& psi_old,
+                                                            const PsiLocalStorage& psi_old,
                                                             const double theta)
 {
-  OpenSnLogicalErrorIf(psi_old.size() != destination_psi_.size(),
+  const auto gs = groupset_.id;
+  OpenSnLogicalErrorIf(not SaveAngularFluxEnabled() or not psi_old.IsAllocated(gs),
                        "Time-dependent sweep destinations require the previous angular flux.");
-  psi_theta_.resize(destination_psi_.size());
-  for (size_t k = 0; k < psi_theta_.size(); ++k)
-    psi_theta_[k] = theta * destination_psi_[k] + (1.0 - theta) * psi_old[k];
-  ComputeDestinationsFromAngularFlux(angle_agg, psi_theta_);
+  FetchFluxBlocks();
+  const PsiLocalStorage& psi = destination_psi_;
+  ComputeDestinations(
+    angle_agg,
+    *grid_,
+    discretization_,
+    unit_cell_matrices_,
+    cell_transport_views_,
+    cell_outflow_views_,
+    groupset_,
+    num_moments_,
+    destination_phi_,
+    [&psi, &psi_old, gs, theta](std::uint32_t c, std::uint32_t d, unsigned int g, std::uint32_t i)
+    { return theta * psi.Get(c, d, gs, g, i) + (1.0 - theta) * psi_old.Get(c, d, gs, g, i); });
 }
 
 void

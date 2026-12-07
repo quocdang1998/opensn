@@ -39,9 +39,17 @@ DiscreteOrdinatesProblemIO::WriteAngularFluxes(
                           "WriteAngularFluxes is not available with an uncollided flux: the "
                           "angular flux holds only the collided part.");
 
-  // Select source vector
-  std::vector<std::vector<double>>& src =
-    opt_src.has_value() ? opt_src.value().get() : do_problem.GetPsiNewLocal();
+  // Select the source vectors. The problem's angular flux is converted to the nodal order of the
+  // file.
+  std::vector<std::vector<double>> problem_psi;
+  if (not opt_src.has_value())
+  {
+    const auto& psi = do_problem.GetPsiNewLocal();
+    for (size_t gs = 0; gs < psi.GetNumGroupsets(); ++gs)
+      problem_psi.push_back(psi.GetNodalVector(gs));
+  }
+  const std::vector<std::vector<double>>& src =
+    opt_src.has_value() ? opt_src.value().get() : problem_psi;
 
   if (role == FluxSolutionRole::UNSPECIFIED and not opt_src.has_value())
     role = do_problem.IsAdjoint() ? FluxSolutionRole::ADJOINT : FluxSolutionRole::FORWARD;
@@ -158,9 +166,6 @@ DiscreteOrdinatesProblemIO::ReadAngularFluxes(
   AdjointFluxOrientation expected_orientation)
 {
   std::string file_name = file_base + std::to_string(opensn::mpi_comm.rank()) + ".h5";
-
-  std::vector<std::vector<double>>& dest =
-    opt_dest.has_value() ? opt_dest.value().get() : do_problem.GetPsiNewLocal();
 
   log.Log() << "Reading angular flux file from " << file_base;
 
@@ -331,12 +336,17 @@ DiscreteOrdinatesProblemIO::ReadAngularFluxes(
         read_groupset(groupset);
     });
 
-  if (not opt_dest.has_value())
+  if (opt_dest.has_value())
   {
-    do_problem.RestoreAdjointSolutionOrientation();
-    do_problem.ClearBoundaryInflow();
+    opt_dest.value().get() = std::move(result);
+    return;
   }
-  dest = std::move(result);
+  // The file holds the nodal order; the storage converts it to its own layout.
+  auto& psi = do_problem.GetPsiNewLocal();
+  for (size_t gs = 0; gs < result.size(); ++gs)
+    psi.SetNodalVector(gs, result[gs]);
+  do_problem.RestoreAdjointSolutionOrientation();
+  do_problem.ClearBoundaryInflow();
 }
 
 DiscreteOrdinatesProblemIO::FaceCentroidKey
@@ -888,7 +898,6 @@ DiscreteOrdinatesProblemIO::WriteSurfaceAngularFluxes(
     std::map<std::string, SurfaceData> data_map;
 
     const auto groupset_id = groupset.id;
-    const auto& uk_man = groupset.psi_uk_man_;
     const auto& quadrature = groupset.quadrature;
     const auto num_gs_dirs = quadrature->GetNumAngles();
     const auto num_gs_groups = groupset.GetNumGroups();
@@ -904,7 +913,6 @@ DiscreteOrdinatesProblemIO::WriteSurfaceAngularFluxes(
 
     for (const auto& surface_face : surface_faces)
     {
-      const auto& cell = grid->GetLocalCell(surface_face.cell_local_id);
       auto& surface_data = data_map[surface_face.surface_name];
       const bool on_boundary = surface_face.boundary_id.has_value();
 
@@ -917,12 +925,16 @@ DiscreteOrdinatesProblemIO::WriteSurfaceAngularFluxes(
           const bool enters = adjoint ? mu_d > 0.0 : mu_d < 0.0;
           for (unsigned int g = 0; g < num_gs_groups; ++g)
           {
-            const auto dof_map = discretization.MapDOFLocal(cell, i, uk_man, d, g);
-            surface_data.psi.push_back(psi[groupset_id][dof_map]);
+            const double psi_value = psi.Get(static_cast<std::uint32_t>(surface_face.cell_local_id),
+                                             static_cast<std::uint32_t>(d),
+                                             groupset_id,
+                                             g,
+                                             static_cast<std::uint32_t>(i));
+            surface_data.psi.push_back(psi_value);
             if (not on_boundary)
               continue;
             if (not enters)
-              surface_data.upwind_psi.push_back(psi[groupset_id][dof_map]);
+              surface_data.upwind_psi.push_back(psi_value);
             else
               surface_data.upwind_psi.push_back(
                 do_problem.GetBoundaryInflow(groupset_id,

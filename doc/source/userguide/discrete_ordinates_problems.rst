@@ -348,7 +348,8 @@ on the host from the stored angular flux, in a fixed order: angle sets in
 aggregation order, then their directions. The option applies to every solver and
 to AAH and CBC sweeps. On CPUs this includes time-dependent, CSDA, and
 curvilinear problems. On GPUs it covers the configurations that GPU sweeps
-support, which exclude those three. It is meant for debugging and for
+support: time-dependent problems with ``sweep_type="AAH"``, and neither CSDA nor
+curvilinear problems. It is meant for debugging and for
 comparisons that need identical iteration histories, not as a production
 setting.
 
@@ -362,10 +363,11 @@ also writes the angular flux stored by this option.
 Each sweep makes one extra pass over the stored flux on the host. GPU sweeps
 also copy the angular flux from the device to the host after every sweep, so
 deterministic GPU sweeps are roughly 2-5 times slower than default ones.
-Time-dependent sweeps keep one more angular-flux-sized buffer for the
-time-centered flux, and CSDA sweeps keep the energy-slope angular flux. Without
-the option, these two buffers are not allocated, and the angular flux is stored
-only when ``save_angular_flux`` is set, as time-dependent problems require.
+Time-dependent sweeps compute the time-centered flux from the stored angular
+flux at the start and end of the step, without another buffer. CSDA sweeps keep
+the energy-slope angular flux. Without the option, that buffer is not allocated,
+and the angular flux is stored only when ``save_angular_flux`` is set, as
+time-dependent problems require.
 
 Results still depend on the MPI rank count and partition, and they differ from
 those of the default mode by round-off.
@@ -474,7 +476,7 @@ Current restrictions:
 
 * both ``"AAH"`` and ``"CBC"`` sweep types support GPU acceleration,
 * curvilinear problems do not support GPU acceleration,
-* time-dependent problems do not support GPU acceleration,
+* time-dependent problems support GPU acceleration only with ``sweep_type="AAH"``,
 * ``options.fused_aao_sweep=True`` requires ``sweep_type="AAH"``.
 
 Most users should treat this as a deployment choice after the base problem is
